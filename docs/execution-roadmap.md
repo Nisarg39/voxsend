@@ -1,12 +1,12 @@
-# HumSync Master Implementation Roadmap & AI Execution Plan
+# VoxSend Master Implementation Roadmap & AI Execution Plan
 
-> **Note for AI Assistant / Developer:** This document is the primary master execution plan for building **HumSync**. Follow these phases sequentially. Do not move to peripheral features (e.g., UI polish, admin web pages, authentication pairing, device presets) until **Phase 1 (The Vertical Slice / Proof of Concept)** is completely built and validated.
+> **Note for AI Assistant / Developer:** This document is the primary master execution plan for building **VoxSend**. Follow these phases sequentially. Do not move to peripheral features (e.g., UI polish, admin web pages, authentication pairing, device presets) until **Phase 1 (The Vertical Slice / Proof of Concept)** is completely built and validated.
 
 ---
 
 ## Executive Context & Index of Reference Files
 
-This execution plan synthesizes all architectural and technical specifications established for HumSync:
+This execution plan synthesizes all architectural and technical specifications established for VoxSend:
 1. `MVP.md` - Direct-to-Database architecture, Supabase (Mumbai ap-south-1) + Cloudflare Worker proxy, Next.js admin, React Native (Expo), JUCE C++ VST3/AU.
 2. `End-to-End.md` - Workflow from mobile WAV capture -> Supabase DB/Storage -> Realtime WebSocket trigger -> JUCE VST -> YIN pitch detection, Signalsmith Stretch autotune, envelope pitch-to-MIDI -> DAW Drag-and-Drop.
 3. `Mobile_app.md` - Audio configuration suite (Vocal Register bounds, Enhanced vs. Raw mode, HPF 80/120 Hz, Onset Sensitivity, Gain metering, Device Presets).
@@ -110,6 +110,17 @@ To validate early whether the core idea works without wasting time on secondary 
 
 ---
 
+## Phase 1.5: Foundation for Multi-Tenant Architecture (Hybrid Auth)
+
+### Step 1.5.1: Ghost / Anonymous Authentication Foundation
+* **Tasks:**
+  1. Update Supabase schema to ensure `audio_memos` and `memos` storage bucket rely on a `user_id` column.
+  2. Implement Supabase Anonymous Sign-ins on the Mobile App (so users silently receive a real JWT upon opening the app without needing to log in).
+  3. Update the Mobile App and VST to connect via dynamically generated WebSocket channels (e.g., `user_[id]_channel`) rather than a hardcoded global room.
+* **Why this is here:** This ensures all database queries, inserts, and WebSocket listeners built in Phases 2 and 3 are fundamentally multi-tenant from the start. We avoid massive architecture rewrites later, while still skipping the tedious login UI for now.
+
+---
+
 ## Phase 2: Mobile Audio Configuration & Preset Suite
 
 ### Step 2.1: Advanced OS Audio Controls
@@ -172,7 +183,9 @@ To validate early whether the core idea works without wasting time on secondary 
 
 ---
 
-## Phase 4: Authentication, Pairing & Multi-Tenant Security
+## Phase 4: Authentication UI, Pairing Flow & Strict Security Polish
+
+*(Note: The database and WebSockets are already multi-tenant thanks to Phase 1.5. This phase focuses on the user-facing login/pairing experience and locking down the security rules.)*
 
 ### Step 4.1: PostgreSQL Row-Level Security (RLS)
 * **Tasks:**

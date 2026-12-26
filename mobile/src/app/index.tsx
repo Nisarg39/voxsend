@@ -15,7 +15,7 @@ export default function Index() {
     recorderRef.current.enableFileOutput({
       format: FileFormat.Wav,
       directory: FileDirectory.Cache,
-      fileNamePrefix: 'humsync_memo',
+      fileNamePrefix: 'voxsend_memo',
       channelCount: 1,
       preset: {
         sampleRate: 44100,
@@ -40,7 +40,7 @@ export default function Index() {
           PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
           {
             title: 'Microphone Permission',
-            message: 'HumSync needs access to your microphone to record audio.',
+            message: 'VoxSend needs access to your microphone to record audio.',
             buttonNeutral: 'Ask Me Later',
             buttonNegative: 'Cancel',
             buttonPositive: 'OK',
@@ -143,7 +143,7 @@ export default function Index() {
   return (
     <View className="flex-1 items-center justify-center bg-[#121212]">
       <View className="p-8 bg-[#1E1E24] rounded-2xl items-center border border-zinc-800 w-[90%] max-w-sm shadow-[0_10px_15px_rgba(0,0,0,0.5)]">
-        <Text className="text-zinc-200 text-2xl font-bold mb-2">HumSync</Text>
+        <Text className="text-zinc-200 text-2xl font-bold mb-2">VoxSend</Text>
         <Text className="text-zinc-400 text-center mb-8">
           {isUploading ? 'Uploading to Supabase...' : 'Press and hold the button below to start capturing audio.'}
         </Text>

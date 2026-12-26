@@ -1,5 +1,5 @@
 {
-  "name": "humsync",
+  "name": "voxsend",
   "version": "0.1.0",
   "description": "Instant Audio-to-VST Sync Ecosystem — hum on mobile, get autotuned audio + MIDI in your DAW",
   "private": true,

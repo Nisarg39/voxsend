@@ -1,10 +1,10 @@
 Mobile app Audio recording configuration system
-# HumSync Mobile Audio Configuration & Preset Specification
+# VoxSend Mobile Audio Configuration & Preset Specification
 
 ## Overview
-This specification defines the mobile audio capture configuration layer and preset management engine for **HumSync**. 
+This specification defines the mobile audio capture configuration layer and preset management engine for **VoxSend**. 
 
-Because HumSync uses traditional Digital Signal Processing (DSP)â€”such as the YIN/MPM algorithms for pitch detection and PSOLA for autotuningâ€”high input signal purity is critical. This document outlines the configurable audio parameters exposed to the user, the real-time visual feedback system, and the device-aware preset architecture.
+Because VoxSend uses traditional Digital Signal Processing (DSP)â€”such as the YIN/MPM algorithms for pitch detection and PSOLA for autotuningâ€”high input signal purity is critical. This document outlines the configurable audio parameters exposed to the user, the real-time visual feedback system, and the device-aware preset architecture.
 
 ---
 
@@ -50,7 +50,7 @@ Adjusts digital input attenuation to prevent clipping or under-driven signals.
 
 ## 2. Preset System & Device Profile Engine
 
-Producers frequently switch between input hardware (built-in mic, AirPods/Bluetooth headsets, wired USB audio interfaces). The HumSync preset system automatically maps custom capture settings to specific hardware routes.
+Producers frequently switch between input hardware (built-in mic, AirPods/Bluetooth headsets, wired USB audio interfaces). The VoxSend preset system automatically maps custom capture settings to specific hardware routes.
 
 ### Preset JSON Data Schema
 ```json

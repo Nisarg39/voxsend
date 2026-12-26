@@ -6,7 +6,7 @@
 
 using json = nlohmann::json;
 
-HumSyncAudioProcessor::HumSyncAudioProcessor()
+VoxSendAudioProcessor::VoxSendAudioProcessor()
     : AudioProcessor(BusesProperties()
                      .withInput("Input", juce::AudioChannelSet::stereo(), true)
                      .withOutput("Output", juce::AudioChannelSet::stereo(), true))
@@ -15,34 +15,31 @@ HumSyncAudioProcessor::HumSyncAudioProcessor()
     connectToSupabase();
 }
 
-HumSyncAudioProcessor::~HumSyncAudioProcessor()
+VoxSendAudioProcessor::~VoxSendAudioProcessor()
 {
     webSocket.stop();
     ix::uninitNetSystem();
 }
 
-const juce::String HumSyncAudioProcessor::getName() const { return "HumSync"; }
-bool HumSyncAudioProcessor::acceptsMidi() const { return false; }
-bool HumSyncAudioProcessor::producesMidi() const { return true; }
-bool HumSyncAudioProcessor::isMidiEffect() const { return false; }
-double HumSyncAudioProcessor::getTailLengthSeconds() const { return 0.0; }
-int HumSyncAudioProcessor::getNumPrograms() { return 1; }
-int HumSyncAudioProcessor::getCurrentProgram() { return 0; }
-void HumSyncAudioProcessor::setCurrentProgram(int index) {}
-const juce::String HumSyncAudioProcessor::getProgramName(int index) { return {}; }
-void HumSyncAudioProcessor::changeProgramName(int index, const juce::String& newName) {}
+const juce::String VoxSendAudioProcessor::getName() const { return "VoxSend"; }
+bool VoxSendAudioProcessor::acceptsMidi() const { return false; }
+bool VoxSendAudioProcessor::producesMidi() const { return true; }
+bool VoxSendAudioProcessor::isMidiEffect() const { return false; }
+double VoxSendAudioProcessor::getTailLengthSeconds() const { return 0.0; }
+int VoxSendAudioProcessor::getNumPrograms() { return 1; }
+int VoxSendAudioProcessor::getCurrentProgram() { return 0; }
+void VoxSendAudioProcessor::setCurrentProgram(int index) {}
+const juce::String VoxSendAudioProcessor::getProgramName(int index) { return {}; }
+void VoxSendAudioProcessor::changeProgramName(int index, const juce::String& newName) {}
 
-void HumSyncAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
+void VoxSendAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     // DSP variables initialized here if needed
-    currentMidiNote = 0.0f;
-    isNoteOn = false;
-    envelopeFollower = 0.0f;
 }
 
-void HumSyncAudioProcessor::releaseResources() {}
+void VoxSendAudioProcessor::releaseResources() {}
 
-void HumSyncAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
+void VoxSendAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
 {
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
@@ -53,7 +50,7 @@ void HumSyncAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         return;
     }
 
-    if (isAudioReady.load() && downloadedBuffer.getNumSamples() > 0)
+    if (isAudioReady.load() && shouldPlayAudio.load() && downloadedBuffer.getNumSamples() > 0)
     {
         int numSamples = buffer.getNumSamples();
         int currentIdx = playheadIndex.load();
@@ -69,86 +66,25 @@ void HumSyncAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
                 buffer.copyFrom(channel, 0, downloadedBuffer, sourceChan, currentIdx, toCopy);
             }
             playheadIndex.fetch_add(toCopy);
-            
-            float loudnessThreshold = 0.01f;
-            
-            // --- Pitch Detection (For MIDI) ---
-            float detectedPitch = lastValidPitch;
-            int pitchIndex = currentIdx / 1024;
-            if (pitchIndex >= 0 && pitchIndex < pitchProfile.size()) {
-                float newPitch = pitchProfile[pitchIndex];
-                if (newPitch > 50.0f && newPitch < 2000.0f) {
-                    detectedPitch = newPitch;
-                    lastValidPitch = newPitch;
-                }
-            }
-            
-            float shiftRatio = 1.0f;
-            if (detectedPitch > 50.0f && detectedPitch < 2000.0f)
-            {
-                // Snap to nearest MIDI note
-                float midiFloat = 69.0f + 12.0f * std::log2(detectedPitch / 440.0f);
-                float snappedMidi = std::round(midiFloat); // Snap to nearest Chromatic semitone
-                
-                // --- Envelope Tracking & MIDI Generation ---
-                float rms = buffer.getRMSLevel(0, 0, toCopy);
-                envelopeFollower = 0.1f * rms + 0.9f * envelopeFollower; // 1-pole filter
-                
-                float threshold = juce::Decibels::decibelsToGain(-40.0f);
-                
-                samplesSinceLastMidiEvent += toCopy;
-                
-                if (samplesSinceLastMidiEvent > 2205) { // ~50ms debounce
-                    if (envelopeFollower > threshold && !isNoteOn)
-                    {
-                        currentMidiNote = snappedMidi;
-                        isNoteOn = true;
-                        midiMessages.addEvent(juce::MidiMessage::noteOn(1, (int)currentMidiNote, 1.0f), 0);
-                        samplesSinceLastMidiEvent = 0;
-                    }
-                    else if (envelopeFollower <= (threshold * 0.8f) && isNoteOn) // slight hysteresis
-                    {
-                        isNoteOn = false;
-                        midiMessages.addEvent(juce::MidiMessage::noteOff(1, (int)currentMidiNote, 1.0f), 0);
-                        samplesSinceLastMidiEvent = 0;
-                    }
-                    else if (isNoteOn && std::abs(snappedMidi - currentMidiNote) >= 0.5f)
-                    {
-                        // Pitch changed while note is held down -> re-trigger
-                        midiMessages.addEvent(juce::MidiMessage::noteOff(1, (int)currentMidiNote, 1.0f), 0);
-                        currentMidiNote = snappedMidi;
-                        midiMessages.addEvent(juce::MidiMessage::noteOn(1, (int)currentMidiNote, 1.0f), 0);
-                        samplesSinceLastMidiEvent = 0;
-                    }
-                }
-            }
-            else if (isNoteOn)
-            {
-                isNoteOn = false;
-                midiMessages.addEvent(juce::MidiMessage::noteOff(1, (int)currentMidiNote, 1.0f), 0);
-            }
         }
         else
         {
-            if (isNoteOn)
-            {
-                isNoteOn = false;
-                midiMessages.addEvent(juce::MidiMessage::noteOff(1, (int)currentMidiNote, 1.0f), 0);
-            }
+            // Reached the end of the buffer
+            shouldPlayAudio.store(false);
         }
     }
 }
 
-juce::AudioProcessorEditor* HumSyncAudioProcessor::createEditor()
+juce::AudioProcessorEditor* VoxSendAudioProcessor::createEditor()
 {
-    return new HumSyncAudioProcessorEditor(*this);
+    return new VoxSendAudioProcessorEditor(*this);
 }
 
-bool HumSyncAudioProcessor::hasEditor() const { return true; }
-void HumSyncAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {}
-void HumSyncAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {}
+bool VoxSendAudioProcessor::hasEditor() const { return true; }
+void VoxSendAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {}
+void VoxSendAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {}
 
-void HumSyncAudioProcessor::connectToSupabase()
+void VoxSendAudioProcessor::connectToSupabase()
 {
     juce::String url = juce::String(ENV_SUPABASE_URL).replace("https://", "wss://") + 
                        "/realtime/v1/websocket?apikey=" + juce::String(ENV_SUPABASE_ANON_KEY) + "&vsn=1.0.0";
@@ -163,7 +99,7 @@ void HumSyncAudioProcessor::connectToSupabase()
     webSocket.start();
 }
 
-void HumSyncAudioProcessor::handleWebSocketMessage(const ix::WebSocketMessagePtr& msg)
+void VoxSendAudioProcessor::handleWebSocketMessage(const ix::WebSocketMessagePtr& msg)
 {
     if (msg->type == ix::WebSocketMessageType::Open)
     {
@@ -215,7 +151,7 @@ void HumSyncAudioProcessor::handleWebSocketMessage(const ix::WebSocketMessagePtr
     }
 }
 
-void HumSyncAudioProcessor::downloadAudioMemo(const juce::String& storagePath)
+void VoxSendAudioProcessor::downloadAudioMemo(const juce::String& storagePath)
 {
     double startTime = juce::Time::getMillisecondCounterHiRes();
     
@@ -320,7 +256,135 @@ void HumSyncAudioProcessor::downloadAudioMemo(const juce::String& storagePath)
     }
 }
 
+void VoxSendAudioProcessor::playAudio()
+{
+    playheadIndex.store(0);
+    shouldPlayAudio.store(true);
+}
+
+juce::File VoxSendAudioProcessor::generateAudioFile()
+{
+    juce::File outputFile = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("VoxSend_Export.wav");
+    if (outputFile.existsAsFile()) outputFile.deleteFile();
+
+    juce::SpinLock::ScopedTryLockType lock(bufferLock);
+    if (lock.isLocked() && downloadedBuffer.getNumSamples() > 0)
+    {
+        juce::WavAudioFormat wavFormat;
+        std::unique_ptr<juce::FileOutputStream> outStream(outputFile.createOutputStream());
+        if (outStream != nullptr)
+        {
+            std::unique_ptr<juce::AudioFormatWriter> writer(wavFormat.createWriterFor(outStream.get(), 
+                                                            getSampleRate() > 0 ? getSampleRate() : 44100.0,
+                                                            (unsigned int)downloadedBuffer.getNumChannels(),
+                                                            16, {}, 0));
+            if (writer != nullptr)
+            {
+                outStream.release(); // The writer takes ownership of the stream
+                writer->writeFromAudioSampleBuffer(downloadedBuffer, 0, downloadedBuffer.getNumSamples());
+            }
+        }
+    }
+    return outputFile;
+}
+
+juce::File VoxSendAudioProcessor::generateMidiFile()
+{
+    juce::MidiMessageSequence midiSequence;
+    
+    // Set Tempo to 120 BPM
+    juce::MidiMessage tempoEvent = juce::MidiMessage::tempoMetaEvent(500000);
+    tempoEvent.setTimeStamp(0.0);
+    midiSequence.addEvent(tempoEvent, 0.0);
+    
+    int totalSamples = downloadedBuffer.getNumSamples();
+    if (totalSamples == 0 || pitchProfile.empty()) return {};
+
+    float sampleRate = getSampleRate() > 0 ? getSampleRate() : 44100.0;
+    int chunkSize = 1024;
+    
+    float currentMidiNote = 0.0f;
+    bool isNoteOn = false;
+    float envelopeFollower = 0.0f;
+    int samplesSinceLastMidiEvent = 0;
+    float lastValidPitchOffline = 0.0f;
+    
+    // Ticks calculation for 120 BPM (960 ticks per quarter note -> 1920 ticks per second)
+    double ticksPerSecond = 1920.0;
+    
+    for (int i = 0; i < totalSamples; i += chunkSize) {
+        int toCopy = std::min(chunkSize, totalSamples - i);
+        
+        float rms = downloadedBuffer.getRMSLevel(0, i, toCopy);
+        envelopeFollower = 0.1f * rms + 0.9f * envelopeFollower;
+        float threshold = juce::Decibels::decibelsToGain(-40.0f);
+        
+        int pitchIndex = i / 1024;
+        float detectedPitch = lastValidPitchOffline;
+        if (pitchIndex < pitchProfile.size()) {
+            float p = pitchProfile[pitchIndex];
+            if (p > 50.0f && p < 2000.0f) {
+                detectedPitch = p;
+                lastValidPitchOffline = p;
+            }
+        }
+        
+        if (detectedPitch > 50.0f && detectedPitch < 2000.0f) {
+            float midiFloat = 69.0f + 12.0f * std::log2(detectedPitch / 440.0f);
+            float snappedMidi = std::round(midiFloat);
+            
+            samplesSinceLastMidiEvent += toCopy;
+            double timestamp = ((double)i / sampleRate) * ticksPerSecond;
+            
+            if (samplesSinceLastMidiEvent > 2205) {
+                if (envelopeFollower > threshold && !isNoteOn) {
+                    currentMidiNote = snappedMidi;
+                    isNoteOn = true;
+                    midiSequence.addEvent(juce::MidiMessage::noteOn(1, (int)currentMidiNote, 1.0f), timestamp);
+                    samplesSinceLastMidiEvent = 0;
+                }
+                else if (envelopeFollower <= (threshold * 0.8f) && isNoteOn) {
+                    isNoteOn = false;
+                    midiSequence.addEvent(juce::MidiMessage::noteOff(1, (int)currentMidiNote, 1.0f), timestamp);
+                    samplesSinceLastMidiEvent = 0;
+                }
+                else if (isNoteOn && std::abs(snappedMidi - currentMidiNote) >= 0.5f) {
+                    midiSequence.addEvent(juce::MidiMessage::noteOff(1, (int)currentMidiNote, 1.0f), timestamp);
+                    currentMidiNote = snappedMidi;
+                    midiSequence.addEvent(juce::MidiMessage::noteOn(1, (int)currentMidiNote, 1.0f), timestamp);
+                    samplesSinceLastMidiEvent = 0;
+                }
+            }
+        } else if (isNoteOn) {
+            isNoteOn = false;
+            double timestamp = ((double)i / sampleRate) * ticksPerSecond;
+            midiSequence.addEvent(juce::MidiMessage::noteOff(1, (int)currentMidiNote, 1.0f), timestamp);
+        }
+    }
+    
+    if (isNoteOn) {
+        double timestamp = ((double)totalSamples / sampleRate) * ticksPerSecond;
+        midiSequence.addEvent(juce::MidiMessage::noteOff(1, (int)currentMidiNote, 1.0f), timestamp);
+    }
+    
+    midiSequence.updateMatchedPairs();
+    
+    juce::MidiFile midiFile;
+    midiFile.setTicksPerQuarterNote(960);
+    midiFile.addTrack(midiSequence);
+    
+    juce::File outputFile = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("VoxSend_Export.mid");
+    if (outputFile.existsAsFile()) outputFile.deleteFile();
+    
+    juce::FileOutputStream stream(outputFile);
+    if (stream.openedOk()) {
+        midiFile.writeTo(stream, 1);
+    }
+    
+    return outputFile;
+}
+
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
-    return new HumSyncAudioProcessor();
+    return new VoxSendAudioProcessor();
 }

@@ -1,5 +1,5 @@
 -- =============================================================================
--- HumSync Phase 1.1: Storage Bucket Configuration
+-- VoxSend Phase 1.1: Storage Bucket Configuration
 -- =============================================================================
 -- Run this in: Supabase Dashboard → SQL Editor → New Query
 -- Purpose: Creates the 'memos' storage bucket and sets permissive policies

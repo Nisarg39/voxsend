@@ -1,7 +1,7 @@
 Best libraries to be installed for every platform
-# HumSync Tech Stack & Library Specification
+# VoxSend Tech Stack & Library Specification
 
-This document details the recommended, production-tested tech stack and libraries across all three platforms of the **HumSync** ecosystem: the **Mobile Capture Terminal**, the **Next.js Web & Admin Dashboard**, and the **JUCE C++ Desktop VST Plugin**.
+This document details the recommended, production-tested tech stack and libraries across all three platforms of the **VoxSend** ecosystem: the **Mobile Capture Terminal**, the **Next.js Web & Admin Dashboard**, and the **JUCE C++ Desktop VST Plugin**.
 
 ---
 

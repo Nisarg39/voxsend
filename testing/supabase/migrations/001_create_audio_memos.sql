@@ -1,5 +1,5 @@
 -- =============================================================================
--- HumSync Phase 1.1: Database & Storage Infrastructure
+-- VoxSend Phase 1.1: Database & Storage Infrastructure
 -- =============================================================================
 -- Run this in: Supabase Dashboard → SQL Editor → New Query
 -- Purpose: Creates the core audio_memos table for the POC vertical slice

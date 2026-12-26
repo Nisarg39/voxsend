@@ -6,11 +6,11 @@
 #include <pitch_detector.h>
 #include <signalsmith-stretch.h>
 
-class HumSyncAudioProcessor : public juce::AudioProcessor
+class VoxSendAudioProcessor : public juce::AudioProcessor
 {
 public:
-    HumSyncAudioProcessor();
-    ~HumSyncAudioProcessor() override;
+    VoxSendAudioProcessor();
+    ~VoxSendAudioProcessor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
@@ -34,6 +34,15 @@ public:
 
     // Supabase Methods
     void connectToSupabase();
+
+    // Realtime playback control
+    void playAudio();
+    
+    // Offline Export
+    juce::File generateAudioFile();
+    juce::File generateMidiFile();
+
+    // Message status
     juce::String getStatusMessage() const { return statusMessage; }
 
 private:
@@ -50,17 +59,12 @@ private:
     
     std::atomic<bool> isAudioReady { false };
     std::atomic<int> playheadIndex { 0 };
+    std::atomic<bool> shouldPlayAudio { false };
     
     // --- Autotune variables ---
     float lastValidPitch = 0.0f;
     int pitchSamplesElapsed = 1024;
     std::vector<float> pitchProfile;
 
-    // Pitch to MIDI state
-    float currentMidiNote { 0.0f };
-    bool isNoteOn { false };
-    float envelopeFollower { 0.0f };
-    int samplesSinceLastMidiEvent = 0;
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HumSyncAudioProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(VoxSendAudioProcessor)
 };

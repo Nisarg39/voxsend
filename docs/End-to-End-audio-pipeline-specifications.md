@@ -1,8 +1,8 @@
 End-to-End workflow details
-# HumSync End-to-End Audio Pipeline Specification
+# VoxSend End-to-End Audio Pipeline Specification
 
 ## Overview
-This document outlines the complete technical workflow for **HumSync**, from mobile voice capture to real-time VST pitch-correction.
+This document outlines the complete technical workflow for **VoxSend**, from mobile voice capture to real-time VST pitch-correction.
 
 The architecture leverages a **Direct-to-Database** model: the mobile client acts as a zero-latency capture terminal, while the desktop VST handles heavy Digital Signal Processing (DSP) and pitch extraction.
 

@@ -1,5 +1,5 @@
 /**
- * HumSync Phase 1.1 — Supabase Verification Script
+ * VoxSend Phase 1.1 — Supabase Verification Script
  * =================================================
  * Validates that the database table and storage bucket are correctly
  * configured by running the acceptance criteria from the execution roadmap:
@@ -316,7 +316,7 @@ async function testRealtime() {
 
 async function main() {
   console.log('╔══════════════════════════════════════════════════╗');
-  console.log('║  HumSync Phase 1.1 — Supabase Verification      ║');
+  console.log('║  VoxSend Phase 1.1 — Supabase Verification      ║');
   console.log('╚══════════════════════════════════════════════════╝');
   console.log(`  Supabase URL: ${SUPABASE_URL}`);
   console.log(`  Bucket: ${BUCKET}`);

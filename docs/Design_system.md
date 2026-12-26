@@ -1,8 +1,8 @@
 Design system
-# HumSync Design System (v1.0)
+# VoxSend Design System (v1.0)
 
 ## 1. Core Aesthetic: "Studio Dark Mode"
-The HumSync UI is designed to feel like a premium piece of studio hardware. It minimizes eye strain in low-light DAW environments by relying on deep, layered grays rather than pure black, utilizing a vibrant "Electric Teal" accent to guide user action.
+The VoxSend UI is designed to feel like a premium piece of studio hardware. It minimizes eye strain in low-light DAW environments by relying on deep, layered grays rather than pure black, utilizing a vibrant "Electric Teal" accent to guide user action.
 
 ## 2. Color Palette (Hex & Tailwind Tokens)
 

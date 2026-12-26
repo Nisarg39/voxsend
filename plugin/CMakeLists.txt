@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(HumSync VERSION 1.0.0)
+project(VoxSend VERSION 1.0.0)
 
 # 1. Parse .env file securely
 file(STRINGS ".env" ENV_STRINGS)
@@ -72,24 +72,24 @@ juce_add_module(${audio_fft_SOURCE_DIR})
 juce_add_module(${pitch_detector_SOURCE_DIR})
 
 # 4. Define JUCE Plugin
-juce_add_plugin(HumSync
+juce_add_plugin(VoxSend
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT TRUE
     IS_MIDI_EFFECT FALSE
     FORMATS VST3 AU Standalone
-    PRODUCT_NAME "HumSync"
+    PRODUCT_NAME "VoxSend"
 )
 
 # 5. Add Source files
-target_sources(HumSync
+target_sources(VoxSend
     PRIVATE
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
 )
 
 # 6. Include directories and link libraries
-target_include_directories(HumSync PRIVATE 
+target_include_directories(VoxSend PRIVATE 
     ${CMAKE_CURRENT_BINARY_DIR}
     ${signalsmith_stretch_SOURCE_DIR}
     ${CMAKE_CURRENT_BINARY_DIR}/_deps/signalsmith-linear-src
@@ -97,12 +97,12 @@ target_include_directories(HumSync PRIVATE
     ${audio_fft_SOURCE_DIR}
 )
 
-target_compile_definitions(HumSync
+target_compile_definitions(VoxSend
     PUBLIC
         JUCE_VST3_CAN_REPLACE_VST2=0
 )
 
-target_link_libraries(HumSync
+target_link_libraries(VoxSend
     PRIVATE
         juce::juce_audio_utils
         juce::juce_audio_formats

@@ -1,7 +1,7 @@
 Things left to plan
-# HumSync - Remaining Technical & Operational Roadmap
+# VoxSend - Remaining Technical & Operational Roadmap
 
-This document outlines the remaining architectural, technical, and operational topics required to complete the pre-development planning phase for **HumSync**. 
+This document outlines the remaining architectural, technical, and operational topics required to complete the pre-development planning phase for **VoxSend**. 
 
 ---
 

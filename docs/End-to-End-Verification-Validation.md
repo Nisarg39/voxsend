@@ -1,7 +1,7 @@
 End-to-End Validation & Verification Specification
-# HumSync End-to-End Validation & Verification Specification
+# VoxSend End-to-End Validation & Verification Specification
 
-This specification provides a systematic checklist, testing procedure, and acceptance criteria suite for verifying every layer of the **HumSync** stack. Follow these test suites sequentially to ensure that your mobile capture terminal, Supabase backend, JUCE C++ VST plugin, and Next.js web dashboard perform reliably under production conditions.
+This specification provides a systematic checklist, testing procedure, and acceptance criteria suite for verifying every layer of the **VoxSend** stack. Follow these test suites sequentially to ensure that your mobile capture terminal, Supabase backend, JUCE C++ VST plugin, and Next.js web dashboard perform reliably under production conditions.
 
 ---
 
