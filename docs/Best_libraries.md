@@ -7,7 +7,7 @@ This document details the recommended, production-tested tech stack and librarie
 
 ## 1. Mobile App (React Native Expo - iOS & Android)
 
-The mobile app acts as a high-fidelity "dumb terminal." It requires fast PCM audio capture, real-time decibel metering, OS route switching, and resilient offline queueing.
+The mobile app acts as a **local-first capture terminal**. It requires fast PCM audio capture, persistent on-device storage, real-time decibel metering, OS route switching, and an explicit **Send** transfer flow with offline retry.
 
 ### Core Architecture
 *   **Framework:** React Native (Expo — managed workflow with prebuild for native modules)
@@ -23,17 +23,17 @@ The mobile app acts as a high-fidelity "dumb terminal." It requires fast PCM aud
 *   **Device Route Listener (AirPods / USB Interfaces):** `react-native-audio-device-info` / `react-native-incall-manager`
     *   *Why:* Listens for native route changes (`AVAudioSession.routeChangeNotification` on iOS / `AudioDeviceCallback` on Android) to trigger automatic hardware preset switching.
 
-### Database, Offline Queue & UI
-*   **Cloud & Storage SDK:** `@supabase/supabase-js` (Auth, PostgreSQL DB, and Storage bucket uploads)
-*   **Offline Storage Queue:** `op-sqlite` (High-performance C++ JSI SQLite wrapper)
-    *   *Why:* Instantly queues audio memos and metadata locally when offline, auto-flushing to Supabase when connection restores.
+### Database, Local Storage & UI
+*   **Cloud Relay SDK:** `@supabase/supabase-js` (Auth, ephemeral `audio_memos` relay queue, and transient Storage uploads triggered only when the user taps **Send**)
+*   **Local-First Storage & File System:** `expo-file-system` + `op-sqlite` (High-performance C++ JSI SQLite wrapper)
+    *   *Why:* Persists every stopped recording on-device by default, tracks transfer status (`local` / `sending` / `sent` / `failed`), and queues explicit **Send** requests when offline until connectivity restores.
 *   **Styling & Animations:** `nativewind` (Tailwind CSS v4 for RN) + `react-native-reanimated` (for butter-smooth visualizers).
 
 ---
 
 ## 2. Web & Admin Dashboard (Next.js)
 
-The web dashboard allows users to review hummed audio stems, edit pitch presets, inspect generated MIDI files, and manage connected VST devices.
+The web dashboard allows users and admins to monitor connected VST devices, manage account/pairing settings, configure pitch presets, and inspect active/in-flight relay transfers (since audio files are deleted from cloud storage immediately after plugin delivery to minimize storage costs).
 
 ### Core Architecture
 *   **Framework:** Next.js 15+ (App Router)
@@ -53,7 +53,7 @@ The web dashboard allows users to review hummed audio stems, edit pitch presets,
 
 ## 3. Desktop VST Plugin (JUCE C++)
 
-The C++ VST plugin performs all heavy DSP processing (pitch tracking, scale snapping, autotuning, and MIDI note generation) directly inside the DAW.
+The C++ VST plugin saves downloaded recordings locally on disk, cleans up the ephemeral cloud copy immediately upon verified save, and performs on-demand DSP processing (**Autotune**, **Extract MIDI** from original, or **Autotune & Extract MIDI** using the autotuned output) inside the DAW.
 
 ### Core Architecture & Build
 *   **Plugin Framework:** `JUCE` (JUCE 8 / CMake build system)
@@ -71,8 +71,8 @@ The C++ VST plugin performs all heavy DSP processing (pitch tracking, scale snap
 ### Networking & Serialization
 *   **JSON Parsing:** `nlohmann/json`
     *   *Why:* Modern, intuitive C++ JSON parser for reading preset rules and memo metadata sent from Supabase.
-*   **Cloud & Network Client:** `juce::URL` / `juce::WebInputStream` + `WebSocket++` (or `juce_simpleweb`)
-    *   *Why:* Handles async HTTP GET requests to fetch WAV files from Supabase Storage and listens to WebSockets for real-time sync signals when a new hum is captured on mobile.
+*   **Cloud & Network Client:** `juce::URL` / `juce::WebInputStream` + `ixwebsocket`
+    *   *Why:* Listens to Supabase Realtime WebSockets for explicit mobile **Send** events, performs startup catch-up fetches, downloads `.wav` files to persistent local disk, and issues HTTP `DELETE` requests to purge delivered files from Supabase Storage and `audio_memos`.
 
 ---
 
@@ -84,5 +84,5 @@ The C++ VST plugin performs all heavy DSP processing (pitch tracking, scale snap
 | **Audio Core** | `react-native-audio-api` | `wavesurfer.js` | `JUCE DSP` + `pitch_detector` |
 | **Pitch Shifter** | N/A (Capture only) | `tone.js` (Preview) | `Signalsmith Stretch` |
 | **Data Sync** | `@supabase/supabase-js` | `@supabase/ssr` | `juce::URL` + `nlohmann/json` |
-| **Local Cache** | `op-sqlite` | React Query Cache | Native Disk Cache |
+| **Local Storage** | `expo-file-system` + `op-sqlite` | React Query Cache | Persistent Disk (`~/Music/VoxSend/`) |
 | **Styling / UI** | `nativewind` + `reanimated` | `shadcn/ui` + `Tailwind` | `juce::LookAndFeel` |

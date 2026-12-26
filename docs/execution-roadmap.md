@@ -16,6 +16,7 @@ This execution plan synthesizes all architectural and technical specifications e
 7. `Design_system.md` - Design system for the project.
 8. `Multi_agent.md` - Multi-agent system directive for the project.
 9. `End-to-End-audio-pipeline-specifications.md` - End-to-end audio pipeline specifications for the project.
+10. `local-first-relay-implementation-plan.md` - Dedicated implementation tracker for local-first mobile storage, explicit Send button, ephemeral Supabase cloud relay (auto-delete on verified download), local plugin file persistence, and 3-mode on-demand DSP processing.
 
 ---
 
@@ -26,19 +27,30 @@ To validate early whether the core idea works without wasting time on secondary 
 ```
 +-----------------------------------------------------------------------------------+
 | PHASE 1: Vertical Slice / Core Proof-of-Concept (POC)                             |
-| (Mobile WAV Capture -> Direct DB Upload -> VST Fetch -> Autotune & MIDI -> DAW)  |
+| (Mobile WAV Capture -> Cloud Transfer -> VST Fetch -> Core DSP -> DAW Export)     |
 +-----------------------------------------------------------------------------------+
                                          │
                                          ▼ (PASS POC Gate)
 +-----------------------------------------------------------------------------------+
+| PHASE 1B: Local-First Storage, Ephemeral Cloud Relay & On-Demand Plugin DSP       |
+| (Mobile Local Save + Send Button -> Cloud Auto-Delete -> Local Disk + 3 DSP Modes)|
++-----------------------------------------------------------------------------------+
+                                         │
+                                         ▼
++-----------------------------------------------------------------------------------+
+| PHASE 1.5: Multi-Tenant Auth Foundation (Ghost / Anonymous Auth)                  |
++-----------------------------------------------------------------------------------+
+                                         │
+                                         ▼
++-----------------------------------------------------------------------------------+
 | PHASE 2: Mobile Audio Configuration & Preset Engine                               |
-| (Enhanced/Raw Modes, Register Bounding, HPF, Level Metering, Offline Queueing)    |
+| (Enhanced/Raw Modes, Register Bounding, HPF, Level Metering, Retry Queue)         |
 +-----------------------------------------------------------------------------------+
                                          │
                                          ▼
 +-----------------------------------------------------------------------------------+
 | PHASE 3: JUCE C++ VST Engine Polish & DAW Drag-and-Drop                           |
-| (Studio Dark Mode UI, Dual Export Zones, Scale Selector, Local Cache Cleanup)     |
+| (Studio Dark Mode UI, 3-Mode DSP Panel, Dual Export Zones, Local Library Manager) |
 +-----------------------------------------------------------------------------------+
                                          │
                                          ▼
@@ -50,7 +62,7 @@ To validate early whether the core idea works without wasting time on secondary 
                                          ▼
 +-----------------------------------------------------------------------------------+
 | PHASE 5: Web Admin Dashboard & Production Distribution                            |
-| (Next.js Dashboard, Auto-Cleanup Triggers, macOS Code Signing, VST3 Licensing)    |
+| (Next.js Dashboard, Relay Safety TTL Sweep, macOS Code Signing, VST3 Licensing)   |
 +-----------------------------------------------------------------------------------+
 ```
 
@@ -105,8 +117,22 @@ To validate early whether the core idea works without wasting time on secondary 
 ### 🛑 POC MILESTONE GATE: EVALUATION DECISION POINT
 * **Question:** Does the raw hum sound clean, snap accurately to scale, and convert to clean MIDI inside the DAW without noticeable latency or phase corruption?
 * **Action:**
-  * **If YES:** Proceed to Phase 2 (Building the full production feature set).
+  * **If YES:** Proceed to Phase 1B (Local-First & Ephemeral Relay Architecture Refactor) and then Phase 2.
   * **If NO:** Tune the YIN/Signalsmith C++ parameters or adjust capture settings before touching any UI/admin code.
+
+---
+
+## Phase 1B: Local-First Storage, Ephemeral Cloud Relay & On-Demand Plugin DSP
+> **Detailed Tracker:** See `docs/local-first-relay-implementation-plan.md` for full file-level tasks, edge cases, and acceptance tests.
+
+* **Tasks:**
+  1. **Mobile Local-First Capture & Explicit Send:** Save every stopped recording locally on device by default (`FileDirectory.Document` + `op-sqlite` index). Remove auto-upload on stop and add an explicit **Send** button per recording to trigger cloud transfer on demand.
+  2. **Ephemeral Cloud Relay (Cost Optimization):** Treat Supabase Storage (`memos`) and `audio_memos` strictly as a transient transfer pipe. Once the desktop plugin verifies that a downloaded `.wav` has been safely saved locally, immediately delete both the Storage object and the database row from Supabase.
+  3. **Desktop Local Persistence (No Auto-DSP):** Persist downloaded original recordings locally on the user's machine (`~/Music/VoxSend/originals/`) and add startup catch-up sync for memos sent while the plugin was closed. Disable automatic autotune/MIDI extraction on download.
+  4. **3 Explicit On-Demand Plugin DSP Modes:**
+     * **Option 1 — Autotune:** Autotunes the original recording and saves the new autotuned `.wav` file locally (`autotuned/`).
+     * **Option 2 — Extract MIDI:** Extracts MIDI directly from the **original** recording without running autotune (`midi/`).
+     * **Option 3 — Autotune & Extract MIDI:** First autotunes the original recording and saves the new autotuned `.wav`, then uses **that autotuned recording** as input for MIDI extraction (`midi/`).
 
 ---
 
@@ -149,12 +175,12 @@ To validate early whether the core idea works without wasting time on secondary 
 * **Verification / Test Criteria (Validation Test 1.4):**
   * Plugging in a USB interface or connecting AirPods triggers an auto-preset switch within $500	ext{ ms}$.
 
-### Step 2.4: Offline Storage Queueing (`op-sqlite`)
+### Step 2.4: Local Library Management & Offline Send Queue (`op-sqlite`)
 * **Tasks:**
-  1. Integrate `op-sqlite` for local JSI SQLite storage.
-  2. Queue voice memos locally when offline; implement background worker to auto-flush queue when network restores.
+  1. Extend the `op-sqlite` local recording store (introduced in Phase 1B) with search, rename, tags, and local cleanup controls.
+  2. If the user taps **Send** while offline, queue the transfer request locally and auto-flush it to the Supabase relay when network connectivity restores.
 * **Verification / Test Criteria (Validation Test 1.5):**
-  * Enable Airplane Mode -> Record 3 memos -> Disable Airplane Mode -> Confirm all 3 upload sequentially without data loss.
+  * Enable Airplane Mode -> Record 3 memos (saved locally by default) -> Tap **Send** on selected memos -> Disable Airplane Mode -> Confirm queued transfers upload sequentially without data loss.
 
 ---
 
@@ -169,17 +195,18 @@ To validate early whether the core idea works without wasting time on secondary 
      * Text: `#E4E4E7`
   2. Render active horizontal audio waveform with glowing teal gradient.
 
-### Step 3.2: Dual Export Drag-and-Drop Engine
+### Step 3.2: On-Demand Processing Panel & Multi-Export Drag-and-Drop Engine
 * **Tasks:**
-  1. Implement JUCE's `performExternalDragDropOfFiles` API.
-  2. Create Zone 1 (Audio Waveform): Drags tuned `.wav` stem directly onto DAW audio track.
-  3. Create Zone 2 (MIDI Icon): Drags extracted `.mid` clip directly onto DAW synth track.
+  1. Polish the 3 on-demand DSP controls (`Autotune`, `Extract MIDI`, `Autotune & Extract MIDI`) with background progress feedback and key/scale selection.
+  2. Implement JUCE's `performExternalDragDropOfFiles` API backed by the saved local files (`originals/`, `autotuned/`, `midi/`):
+     * **Audio Export Zone:** Drags original or autotuned `.wav` stem directly onto DAW audio track.
+     * **MIDI Export Zone:** Drags extracted `.mid` clip (from raw original or autotuned audio) directly onto DAW synth track.
 * **Verification / Test Criteria:**
   * Test dragging into Ableton Live, FL Studio, Logic Pro, and REAPER. Verify both audio and MIDI clips place accurately on arrangement grids.
 
-### Step 3.3: VST Local File Cache Cleanup
+### Step 3.3: VST Local Library & Storage Manager
 * **Tasks:**
-  1. Write C++ temp directory cleanup manager to auto-purge downloaded `.wav` files older than 7 days, avoiding disk bloat while preserving active DAW project references.
+  1. Build a local library browser and optional user-configurable disk management tool for `~/Music/VoxSend/` (`originals/`, `autotuned/`, `midi/`) so users can manage or archive saved takes without breaking active DAW project references.
 
 ---
 
@@ -217,9 +244,9 @@ To validate early whether the core idea works without wasting time on secondary 
 * **Verification / Test Criteria (Validation Tests 4.1, 4.2):**
   * Waveform playback runs at 60 FPS in sync with Web Audio API. Tone.js synth accurately auditions extracted MIDI notes.
 
-### Step 5.2: Automated Storage Maintenance
+### Step 5.2: Ephemeral Relay Safety TTL Maintenance
 * **Tasks:**
-  1. Create Postgres PL/pgSQL triggers and CRON jobs to automatically purge raw `.wav` storage files older than 30 days to keep within Supabase free tier limits (1 GB Storage / 5 GB Egress).
+  1. Although delivered files are deleted immediately by the desktop plugin upon verified local save, create Postgres PL/pgSQL triggers / `pg_cron` jobs to automatically purge any *undelivered* relay `.wav` files and `audio_memos` rows older than 24–72 hours so Supabase Storage stays near zero usage and avoids extra storage costs.
 
 ### Step 5.3: Cross-Platform Build & Distribution Setup
 * **Tasks:**
@@ -233,25 +260,30 @@ To validate early whether the core idea works without wasting time on secondary 
 
 Use this checklist to track development progress:
 
-- [ ] **Phase 1: Vertical Slice / POC**
+- [x] **Phase 1: Vertical Slice / POC**
   - [x] 1.1 Supabase DB + Storage (Cloudflare Proxy deferred — not needed currently)
-  - [ ] 1.2 Minimal React Native (Expo) WAV Capture App
-  - [ ] 1.3 Barebones JUCE VST Receiver & WebSocket Sync
-  - [ ] 1.4 Core C++ DSP (YIN Pitch Detection + Signalsmith Autotune + MIDI)
+  - [x] 1.2 Minimal React Native (Expo) WAV Capture App
+  - [x] 1.3 Barebones JUCE VST Receiver & WebSocket Sync
+  - [x] 1.4 Core C++ DSP (YIN Pitch Detection + Signalsmith Autotune + MIDI)
   - [ ] **POC Milestone Gate Validation**
+- [ ] **Phase 1B: Local-First Storage, Ephemeral Cloud Relay & On-Demand DSP** *(see `docs/local-first-relay-implementation-plan.md`)*
+  - [ ] 1B.1 Mobile local-first save by default (`FileDirectory.Document` + `op-sqlite`) & explicit **Send** button
+  - [ ] 1B.2 Ephemeral Supabase relay: verified plugin local save -> immediate cloud Storage & DB delete + safety TTL sweep
+  - [ ] 1B.3 Desktop local persistence (`~/Music/VoxSend/originals/`) + disable auto-DSP on download + startup catch-up fetch
+  - [ ] 1B.4 On-demand 3-mode DSP (`Autotune`, `Extract MIDI` from original, `Autotune & Extract MIDI` from autotuned audio)
 - [ ] **Phase 2: Mobile Audio Suite**
   - [ ] 2.1 OS Audio Controls (Enhanced/Raw, HPF, Register Bounding)
   - [ ] 2.2 Real-time Level Meter UI (-18 to -6 dBFS)
   - [ ] 2.3 Device Route Listener & Auto-Presets
-  - [ ] 2.4 Offline Queueing in `op-sqlite`
+  - [ ] 2.4 Local Library Management & Offline Send Retry Queue in `op-sqlite`
 - [ ] **Phase 3: JUCE VST Polish**
   - [ ] 3.1 Studio Dark Mode GUI (`#121212`, `#1E1E24`, `#14B8A6`)
-  - [ ] 3.2 Dual Drag-and-Drop Export (Audio Stem + MIDI Clip)
-  - [ ] 3.3 Local Temp Directory Cleanup Engine
+  - [ ] 3.2 On-Demand 3-Mode DSP Panel & Multi-Export Drag-and-Drop (Original/Autotuned Audio + MIDI)
+  - [ ] 3.3 Persistent Local Library & Disk Storage Manager
 - [ ] **Phase 4: Security & Pairing**
   - [ ] 4.1 Postgres RLS Policies & Realtime Security
   - [ ] 4.2 OTP / QR Device Pairing & Token Keychain Storage
 - [ ] **Phase 5: Web Admin & Distribution**
   - [ ] 5.1 Next.js Web Dashboard (`wavesurfer.js`, `tone.js`)
-  - [ ] 5.2 Automated Postgres Cleanup Triggers
+  - [ ] 5.2 Ephemeral Relay Safety TTL Sweep (24–72h undelivered cleanup)
   - [ ] 5.3 CMake Build, macOS Notarization & VST3 Distribution

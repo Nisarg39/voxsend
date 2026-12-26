@@ -105,5 +105,15 @@ To help users capture optimal audio without needing an audio engineering backgro
 2. **Clipping & Low-Level Visual Flags:** Instant visual ring glows around the record button (Teal = Good, Red = Clipping, Dim Orange = Too Quiet).
 3. **In-App Quick Tips Overlay:**
    * *"Hum with 'Mmm' or 'Nnn' sounds for cleaner pitch tracking."*
-   * *"Keep phone 6â€“8 inches away from mouth to avoid proximity bass rumble."*
+   * *"Keep phone 6–8 inches away from mouth to avoid proximity bass rumble."*
    * *"Separate distinct notes cleanly for the best MIDI translation."*
+
+---
+
+## 5. Local-First Persistence & Explicit Cloud Send Flow
+
+To avoid wasting cloud storage on discarded takes and to give users full control over what reaches their DAW, the mobile app follows a **local-first** recording lifecycle:
+
+1. **Default Local Save on Stop:** As soon as the user releases/stops recording, the uncompressed `.wav` file is saved permanently in on-device document storage and indexed in local `op-sqlite` with status `local`. Nothing is uploaded automatically.
+2. **Local Recordings Library:** Users can review, play back, or delete saved takes directly on their phone before deciding which ideas are worth transferring.
+3. **Explicit `Send` Action:** Each local recording exposes a **Send** button that transfers the `.wav` file through the ephemeral Supabase cloud relay to the desktop plugin. Once the plugin downloads and saves the file locally, the cloud copy is deleted automatically while the mobile copy remains safely stored on the device.

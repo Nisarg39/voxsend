@@ -2,36 +2,40 @@ End-to-End workflow details
 # VoxSend End-to-End Audio Pipeline Specification
 
 ## Overview
-This document outlines the complete technical workflow for **VoxSend**, from mobile voice capture to real-time VST pitch-correction.
+This document outlines the complete technical workflow for **VoxSend**, from local-first mobile voice capture and explicit ephemeral cloud transfer to local desktop storage and on-demand VST pitch-correction / MIDI extraction.
 
-The architecture leverages a **Direct-to-Database** model: the mobile client acts as a zero-latency capture terminal, while the desktop VST handles heavy Digital Signal Processing (DSP) and pitch extraction.
+The architecture leverages a **Local-First + Ephemeral Cloud Relay** model: the mobile client records and saves audio locally by default and uploads only when the user taps **Send**; Supabase serves strictly as a zero-bloat transfer pipe (auto-deleting files right after the plugin downloads and saves them locally); and the desktop VST stores recordings locally and executes heavy Digital Signal Processing (DSP) strictly on demand via three user-selected processing modes.
 
 ---
 
 ## Architecture Blueprint
 
 ```
-+-------------------+        Supabase API       +--------------------+
-|                   |  (Audio Upload - Direct) |                    |
-| React Native Expo  | -----------------------> | Storage & Database |
-| (Xiaomi / Mobile) |                          |    (PostgreSQL)    |
-+-------------------+                          +--------------------+
-                                                         |
-                                                         | Realtime Subscription /
-                                                         | Direct Storage Fetch
-                                                         v
-                                               +--------------------+
-                                               |  JUCE C++ VST3     |
-                                               | (Desktop DAW Plugin|
-                                               +--------------------+
-                                                         |
-                                     +-------------------+-------------------+
-                                     |                                       |
-                                     v                                       v
-                           +-------------------+
-                           | Autotuned Audio   |
-                           | Waveform Export   |
-                           +-------------------+
++-------------------+   Explicit [Send] Upload  +-----------------------+
+| React Native Expo | ------------------------> | Supabase Cloud Relay  |
+| (Local-First App) |   (On-demand HTTPS)       | (Ephemeral Storage &  |
+| • Saves WAV on    |                           |  audio_memos queue)   |
+|   device by       |                           +-----------+-----------+
+|   default         |                                       |         ^
++-------------------+           Realtime INSERT / Download  |         | HTTP DELETE
+                                (or startup catch-up fetch) v         | after local
+                                               +----------------------+ save verified
+                                               |   JUCE C++ VST3/AU   |
+                                               | (Saves original WAV  |
+                                               |  locally; NO auto-DSP|
+                                               +-----------+----------+
+                                                           |
+                     +-------------------------------------+-------------------------------------+
+                     |                                     |                                     |
+                     v                                     v                                     v
+           +--------------------+                +--------------------+               +-----------------------+
+           | [1] Autotune       |                | [2] Extract MIDI   |               | [3] Autotune &        |
+           | original.wav       |                | original.wav       |               |     Extract MIDI      |
+           | -> autotuned.wav   |                | -> original.mid    |               | original.wav          |
+           | (saved locally)    |                | (no autotune)      |               | -> autotuned.wav      |
+           +--------------------+                +--------------------+               | -> autotuned.mid      |
+                                                                                      | (from autotuned file) |
+                                                                                      +-----------------------+
 ```
 
 ---
@@ -45,45 +49,52 @@ Capture low-noise, high-fidelity voice memos with zero processing lag on the dev
     *   **Android:** Set native audio source to `VOICE_COMMUNICATION` or `VOICE_RECOGNITION` to activate OS-level Acoustic Echo Cancellation (AEC) and Noise Suppression (NS).
     *   **iOS:** Configure `AVAudioSession` mode to `AVAudioSessionModeVoiceChat`.
 *   **Recording Format:** Uncompressed 16-bit / 44.1kHz WAV (or high-bitrate AAC/M4A to save storage).
-*   **Sync Execution:** Immediately upon recording termination, the app pushes the `.wav` file directly to the Supabase Storage Bucket via the Supabase JS SDK over HTTPS/REST.
+*   **Local-First Persistence (Default):** Immediately upon recording termination, the app saves the `.wav` file into persistent on-device storage (`Document` directory) and records its metadata in local `op-sqlite`. **Nothing is uploaded to the cloud automatically.**
+*   **Explicit Sync Execution (`Send` Button):** When the user wants to transfer a saved recording to the desktop plugin, they tap the **Send** button on that recording. Only then does the app upload the `.wav` file to the Supabase `memos` bucket and insert a transfer row into `public.audio_memos`.
 
 ---
 
-## 2. Realtime Synchronization Phase (Supabase)
+## 2. Ephemeral Cloud Relay Phase (Supabase)
 
 ### Goal
-Provide instantaneous file delivery from mobile to desktop without middleware servers.
+Provide instantaneous, zero-cost-bloat file delivery from mobile to desktop without permanent cloud storage accumulation.
 
-*   **Database Trigger:** When a row is inserted into the `recordings` table, Supabase RLS policies validate tenant ownership.
-*   **VST Detection:** The JUCE VST maintains an active `Supabase Realtime` WebSocket connection (or lightweight polling fallback).
-*   **Automatic Fetch:** Upon receiving the payload, the VST downloads the audio binary directly to a local temp buffer in the host machine's memory.
+*   **Database Trigger:** When the user taps **Send**, a row is inserted into `public.audio_memos` and Supabase RLS policies validate tenant ownership.
+*   **VST Detection & Catch-Up:** The JUCE VST maintains an active `Supabase Realtime` WebSocket connection (plus a startup catch-up query for transfers sent while the plugin was closed).
+*   **Local Disk Persistence:** Upon receiving the payload, the VST downloads the `.wav` binary and writes it atomically to a persistent local folder on the user's machine (`~/Music/VoxSend/originals/`).
+*   **Immediate Cloud Auto-Delete:** Immediately **after** confirming the local file is written and valid on disk, the VST issues HTTP `DELETE` requests to remove the audio object from the Supabase Storage `memos` bucket and delete the transfer row from `public.audio_memos`. A safety TTL cleanup (24–72h) sweeps any undelivered transfers if the plugin is never opened.
 
 ---
 
 ## 3. Desktop Processing Engine (JUCE C++)
 
 ### Goal
-Execute pitch correction in real-time leveraging desktop CPU resources.
+Keep downloaded recordings untouched on disk until the user explicitly chooses how to process them, leveraging desktop CPU resources on demand.
 
-1.  **Monophonic Pitch Detection:** Analyzes incoming audio frame-by-frame using the **YIN Algorithm** or **Autocorrelation** to identify fundamental frequencies ($F_0$).
-2.  **Scale Snapping:** Quantizes detected frequencies to the nearest target pitch based on the selected Key/Scale (e.g., C Minor, G Major).
-3.  **Time-Domain Pitch Shifting:** Applies **PSOLA** (Pitch-Synchronous Overlap-Add) or Phase Vocoder processing to alter pitch without changing audio duration/tempo.
+*   **No Automatic Processing on Download:** Downloading a recording only saves the original `.wav` locally and loads it for preview/export. Neither autotune nor MIDI extraction starts automatically.
+*   **Three Explicit On-Demand Processing Modes:**
+    1.  **Option 1 — Autotune:** Runs monophonic YIN pitch detection (`adamski::PitchYIN`), scale snapping, and `Signalsmith Stretch` pitch shifting on the **original recording**, then saves the resulting pitch-corrected audio as a **new local `.wav` file** (`autotuned/<name>_autotuned.wav`), keeping the original intact.
+    2.  **Option 2 — Extract MIDI:** Runs YIN pitch detection and RMS amplitude envelope note segmentation **directly on the original (un-autotuned) recording**, saving the extracted `.mid` file locally (`midi/<name>_original.mid`).
+    3.  **Option 3 — Autotune & Extract MIDI:** First autotunes the original recording and saves the new autotuned `.wav` file locally (`autotuned/<name>_autotuned.wav`), and **then runs MIDI extraction on that newly saved autotuned recording** to produce clean, pitch-corrected MIDI (`midi/<name>_autotuned.mid`).
 
 ---
 
 ## 4. User Experience & VST Interface (DAW Workflow)
 
 ### Interface Features
-1.  **Audio Preview:** Playback button inside the VST window to instantly audit the autotuned vocal snippet.
-2.  **Key / Scale Selector:** Dropdown to quickly transpose or adjust the target snapping scale.
-3.  **Drag-and-Drop:**
-    *   **Tuned Audio Drag:** Drags the processed `.wav` stem straight into an Audio Track on the DAW arrangement grid.
+1.  **Local Recording Library & Status:** Displays saved local recordings on the machine and transfer connection status.
+2.  **Three Processing Action Controls:** Dedicated buttons for **Autotune**, **Extract MIDI**, and **Autotune & Extract MIDI** (executed asynchronously on a worker thread).
+3.  **Audio Preview:** Audition either the **Original** or **Autotuned** vocal snippet directly inside the plugin window.
+4.  **Key / Scale Selector:** Dropdown to configure the target snapping scale before running Autotune or Autotune & Extract MIDI.
+5.  **Drag-and-Drop:**
+    *   **Original / Autotuned Audio Drag:** Drags the saved local `.wav` stem straight into an Audio Track on the DAW arrangement grid.
+    *   **MIDI Drag:** Drags the saved local `.mid` clip (from Option 2 or Option 3) straight into a DAW MIDI/Instrument track.
 
 ---
 
 ## 5. Technology Stack Summary
 
-*   **Mobile App:** React Native (Expo), `react-native-audio-api`
-*   **Backend / Storage:** Supabase (PostgreSQL, Storage, Row Level Security)
-*   **Desktop VST:** C++20, JUCE Framework, SoundTouch / Custom DSP Libraries
+*   **Mobile App:** React Native (Expo), `react-native-audio-api`, `expo-file-system`, `op-sqlite`
+*   **Backend / Ephemeral Relay:** Supabase (PostgreSQL, Storage, Realtime, Row Level Security)
+*   **Desktop VST:** C++20, JUCE Framework, `pitch_detector` (YIN), `Signalsmith Stretch`, `ixwebsocket`
 *   **Target DAWs:** Ableton Live, FL Studio, Logic Pro, Cubase

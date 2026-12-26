@@ -8,7 +8,7 @@ This document outlines the remaining architectural, technical, and operational t
 ## 1. Database Schema & Row Level Security (RLS)
 *   **Table Structures:** Define the primary PostgreSQL tables (`users`, `devices`, `recordings`, `tags`) with explicit data types, foreign key constraints, and default values.
 *   **Row Level Security (RLS) Policies:** Write granular SQL policies ensuring absolute multi-tenant data isolation so User A's VST cannot query or download User B's audio stems.
-*   **Automated Storage Maintenance:** Draft PostgreSQL functions/triggers or cron jobs to enforce Supabase free tier constraints (e.g., auto-deleting or archiving raw audio files older than 30 days or purging exceeding egress allocations).
+*   **Ephemeral Relay Cleanup & Safety TTL:** Supabase acts strictly as a transient transfer relay rather than permanent storage. The desktop plugin immediately deletes both the Storage object and `audio_memos` row once a recording is safely written to local disk. Add a lightweight scheduled Postgres/cron safety sweep (24–72 hours) to purge any *undelivered* transfers so Supabase storage costs remain minimal.
 
 ---
 
@@ -27,9 +27,9 @@ This document outlines the remaining architectural, technical, and operational t
 
 ---
 
-## 4. Offline Storage & Edge Case Handling
-*   **Mobile Queueing System:** Implement an offline recording queue in SQLite / AsyncStorage so producers can capture voice memos off-grid, with automatic background sync workers triggering upon network reconnection.
-*   **VST Local Cache Management:** Define local temp directory cleanup logic inside the C++ plugin to prevent disk bloat from downloaded stems while avoiding broken DAW project references.
+## 4. Local-First Storage & Edge Case Handling
+*   **Mobile Local-First Library & Send Retry Queue:** Save every recording locally on-device by default (`FileDirectory.Document` + `op-sqlite`) with an explicit **Send** trigger. If a user taps **Send** while offline, queue the transfer locally and auto-flush upon reconnection.
+*   **VST Local Persistence & On-Demand Processing:** Save downloaded original recordings permanently into a structured local library (`~/Music/VoxSend/originals/`, `autotuned/`, `midi/`) and keep DSP strictly on-demand (`Autotune`, `Extract MIDI`, `Autotune & Extract MIDI`). Provide optional user-controlled disk cleanup so DAW project file references are never broken unexpectedly.
 
 ---
 

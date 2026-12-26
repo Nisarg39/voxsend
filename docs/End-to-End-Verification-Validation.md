@@ -48,16 +48,15 @@ This specification provides a systematic checklist, testing procedure, and accep
     *   UI displays toast notification (e.g., *"Loaded Preset: Studio USB Mic"*).
     *   Active preset JSON automatically updates gain and mode flags.
 
-### Test 1.5: Offline Queueing & Reconnection Sync
-*   **Objective:** Guarantee zero audio memo loss during offline recording.
+### Test 1.5: Local-First Default Save, Explicit Send & Offline Retry
+*   **Objective:** Guarantee that recordings save locally by default (zero unintended cloud uploads) and never lose data when tapping **Send** offline.
 *   **Procedure:**
-    1. Turn on Airplane Mode on the mobile device.
-    2. Record 3 vocal hum memos.
-    3. Verify memos are cached in local `op-sqlite` DB and local disk storage.
-    4. Turn off Airplane Mode.
+    1. Record a vocal memo while online and stop recording -> verify `.wav` is saved in local persistent storage + `op-sqlite` and **zero** files/rows appear in Supabase.
+    2. Turn on Airplane Mode, record 3 additional memos, and tap **Send** on 2 of them.
+    3. Turn off Airplane Mode.
 *   **Acceptance Criteria:**
-    *   App auto-detects network restoration.
-    *   Memos upload sequentially to Supabase Storage with metadata intact without dropping data.
+    *   No recording is uploaded until the user explicitly taps **Send**.
+    *   App auto-detects network restoration and uploads only the 2 explicitly queued memos sequentially to Supabase Storage without dropping data, leaving unsent local memos strictly on device.
 
 ---
 
@@ -72,12 +71,24 @@ This specification provides a systematic checklist, testing procedure, and accep
 *   **Acceptance Criteria:** Supabase returns HTTP `403 Forbidden` / $0$ rows returned.
 
 ### Test 2.2: Realtime Sync Latency Benchmark
-*   **Objective:** Test the speed from mobile upload completion to VST notification.
+*   **Objective:** Test the speed from explicit mobile **Send** upload completion to VST notification.
 *   **Procedure:**
     1. Connect JUCE VST plugin to Supabase Realtime channel (`device_pairing_id`).
-    2. Trigger mobile upload completion.
+    2. Tap **Send** on a locally saved mobile memo.
     3. Measure timestamp delta between mobile `upload_complete` event and VST WebSocket payload arrival.
 *   **Acceptance Criteria:** Total notification latency is $< 250\text{ ms}$ over standard 4G/5G/Wi-Fi connection.
+
+### Test 2.3: Ephemeral Cloud Relay & Verified Auto-Deletion
+*   **Objective:** Confirm Supabase Storage and `audio_memos` act purely as a clean transfer pipe with zero leftover files after delivery.
+*   **Procedure:**
+    1. Tap **Send** on a saved mobile memo while the desktop plugin is running.
+    2. Confirm the plugin saves the original `.wav` to local disk (`~/Music/VoxSend/originals/`).
+    3. Query Supabase Storage bucket `memos` and table `public.audio_memos`.
+    4. Repeat with a simulated local disk write failure to verify cloud deletion is skipped on failure.
+*   **Acceptance Criteria:**
+    *   Upon verified local save, both the `.wav` object in Supabase Storage and the row in `public.audio_memos` are deleted automatically (`0` residual cloud objects/rows).
+    *   If local save fails, the cloud object remains intact for retry.
+    *   If the plugin was closed during **Send**, reopening it downloads the pending memo, saves it locally, and deletes it from cloud.
 
 ---
 
@@ -115,6 +126,19 @@ This specification provides a systematic checklist, testing procedure, and accep
     *   Output audio pitch is centered exactly at $0.00\text{ cents}$ offset from target scale note.
     *   Formant structure remains stable without "chipmunk" or "robot" artifacts on shifts up to $\pm 300\text{ cents}$.
 
+### Test 3.4: Local Persistence & 3-Mode On-Demand DSP Verification
+*   **Objective:** Verify that downloaded recordings persist locally without triggering automatic DSP, and that all 3 manual processing modes produce the exact expected outputs.
+*   **Procedure:**
+    1. Send a new recording from mobile to plugin. Immediately inspect `~/Music/VoxSend/` before clicking any processing button.
+    2. Click **Option 1 — Autotune** -> inspect saved files.
+    3. On a fresh downloaded recording, click **Option 2 — Extract MIDI** -> inspect saved files.
+    4. Click **Option 3 — Autotune & Extract MIDI** -> inspect saved files and compare MIDI pitch consistency against Option 2 using a slightly detuned hum.
+*   **Acceptance Criteria:**
+    *   Right after download: only `originals/<name>.wav` exists; **no** autotuned `.wav` and **no** `.mid` are generated automatically.
+    *   **Option 1:** Creates `autotuned/<name>_autotuned.wav` while leaving the original untouched; creates no `.mid`.
+    *   **Option 2:** Creates `midi/<name>_original.mid` directly from the original un-autotuned recording; creates no autotuned `.wav`.
+    *   **Option 3:** Creates `autotuned/<name>_autotuned.wav` first, then extracts `midi/<name>_autotuned.mid` from the newly autotuned audio.
+
 ---
 
 ## 4. Next.js Web Admin & Audio Visualizer
@@ -138,10 +162,10 @@ This specification provides a systematic checklist, testing procedure, and accep
 
 | Step | Component | Action | Verification Standard |
 | :--- | :--- | :--- | :--- |
-| **1** | Mobile App | Record 5s vocal hum in "Tenor / Raw" preset | Valid 16-bit 44.1kHz WAV saved locally |
-| **2** | Mobile App | Network sync trigger | Supabase Storage receives `.wav` file |
-| **3** | Supabase | Postgres trigger / WebSocket | VST plugin receives JSON payload within 200ms |
-| **4** | Desktop VST | Background WAV fetch | Local VST cache directory stores `.wav` |
-| **5** | Desktop VST | YIN $F_0$ + Signalsmith Stretch | Pitch-corrected audio stem playable on DAW track |
-| **6** | Desktop VST | Note segmentation | Valid `.mid` file inserted directly to DAW MIDI track |
-| **7** | Next.js Web | Inspect memo on dashboard | Waveform & MIDI track preview render cleanly |
+| **1** | Mobile App | Record 5s vocal hum & stop | Valid 16-bit 44.1kHz WAV saved locally by default (zero cloud upload) |
+| **2** | Mobile App | User taps **Send** on saved take | Supabase Storage `memos` receives `.wav` + `audio_memos` row inserted |
+| **3** | Supabase | Postgres trigger / Realtime WS | VST plugin receives JSON payload within 250ms (or via startup catch-up) |
+| **4** | Desktop VST | Background WAV fetch & local save | Original `.wav` atomically saved to `~/Music/VoxSend/originals/`; **no auto-DSP** |
+| **5** | Desktop VST | Post-download cloud cleanup | Both Supabase Storage object and `audio_memos` row are deleted (`0` cloud bloat) |
+| **6** | Desktop VST | User selects Option 1 / 2 / 3 | Option 1 saves autotuned `.wav`; Option 2 extracts MIDI from raw original; Option 3 autotunes & saves `.wav` then extracts MIDI from the autotuned file |
+| **7** | Desktop VST | Drag-and-Drop to DAW | Saved `.wav` (original or autotuned) and/or `.mid` drop cleanly onto DAW tracks |
