@@ -265,12 +265,12 @@ Use this checklist to track development progress:
   - [x] 1.2 Minimal React Native (Expo) WAV Capture App
   - [x] 1.3 Barebones JUCE VST Receiver & WebSocket Sync
   - [x] 1.4 Core C++ DSP (YIN Pitch Detection + Signalsmith Autotune + MIDI)
-  - [ ] **POC Milestone Gate Validation**
-- [ ] **Phase 1B: Local-First Storage, Ephemeral Cloud Relay & On-Demand DSP** *(see `docs/local-first-relay-implementation-plan.md`)*
-  - [ ] 1B.1 Mobile local-first save by default (`FileDirectory.Document` + `op-sqlite`) & explicit **Send** button
-  - [ ] 1B.2 Ephemeral Supabase relay: verified plugin local save -> immediate cloud Storage & DB delete + safety TTL sweep
-  - [ ] 1B.3 Desktop local persistence (`~/Music/VoxSend/originals/`) + disable auto-DSP on download + startup catch-up fetch
-  - [ ] 1B.4 On-demand 3-mode DSP (`Autotune`, `Extract MIDI` from original, `Autotune & Extract MIDI` from autotuned audio)
+  - [x] **POC Milestone Gate Validation**
+- [x] **Phase 1B: Local-First Storage, Ephemeral Cloud Relay & On-Demand DSP** *(see `docs/local-first-relay-implementation-plan.md`)*
+  - [x] 1B.1 Mobile local-first save by default (`FileDirectory.Document` + `op-sqlite`) & explicit **Send** button
+  - [x] 1B.2 Ephemeral Supabase relay: verified plugin local save -> immediate cloud Storage & DB delete + safety TTL sweep (`003_ephemeral_relay_cleanup.sql` executed)
+  - [x] 1B.3 Desktop local persistence (`~/Music/VoxSend/originals/`) + disable auto-DSP on download + startup catch-up fetch
+  - [x] 1B.4 On-demand 3-mode DSP (`Autotune`, `Extract MIDI` from original, `Autotune & Extract MIDI` from autotuned audio) — built & verified in FL Studio
 - [ ] **Phase 2: Mobile Audio Suite**
   - [ ] 2.1 OS Audio Controls (Enhanced/Raw, HPF, Register Bounding)
   - [ ] 2.2 Real-time Level Meter UI (-18 to -6 dBFS)

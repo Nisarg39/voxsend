@@ -5,10 +5,17 @@
 #include <nlohmann/json.hpp>
 #include <pitch_detector.h>
 #include <signalsmith-stretch.h>
+#include <vector>
 
 class VoxSendAudioProcessor : public juce::AudioProcessor
 {
 public:
+    enum class PlaybackSource
+    {
+        Original,
+        Autotuned
+    };
+
     VoxSendAudioProcessor();
     ~VoxSendAudioProcessor() override;
 
@@ -35,36 +42,81 @@ public:
     // Supabase Methods
     void connectToSupabase();
 
-    // Realtime playback control
-    void playAudio();
-    
-    // Offline Export
-    juce::File generateAudioFile();
-    juce::File generateMidiFile();
+    // Local library & playback control
+    juce::Array<juce::File> getLocalOriginalFiles() const;
+    void loadOriginalFromFile(const juce::File& file);
+    void playOriginalAudio();
+    void playAutotunedAudio();
+    void stopAudio();
 
-    // Message status
-    juce::String getStatusMessage() const { return statusMessage; }
+    // On-demand 3-mode processing (async on worker thread)
+    void processAutotuneOnly();
+    void processExtractMidiOnly();
+    void processAutotuneAndExtractMidi();
+
+    // Export file getters (persistent local files on disk)
+    juce::File getOriginalAudioFile() const;
+    juce::File getAutotunedAudioFile() const;
+    juce::File getMidiFile() const;
+
+    // State queries for UI
+    bool hasOriginalReady() const { return hasOriginal.load(); }
+    bool hasAutotunedReady() const { return hasAutotuned.load(); }
+    bool hasMidiReady() const { return hasMidi.load(); }
+    bool isBusyProcessing() const { return isProcessing.load(); }
+    juce::String getStatusMessage() const;
+    juce::String getActiveFileName() const;
 
 private:
+    // Local directory setup
+    void ensureLocalDirectories();
+    juce::File getBaseDirectory() const;
+    juce::File getOriginalsDirectory() const;
+    juce::File getAutotunedDirectory() const;
+    juce::File getMidiDirectory() const;
+
+    // Cloud relay helpers
+    juce::String getAuthKey() const;
+    juce::String buildAuthHeaders() const;
     void handleWebSocketMessage(const ix::WebSocketMessagePtr& msg);
-    void downloadAudioMemo(const juce::String& storagePath);
+    void fetchPendingMemos();
+    void downloadAudioMemo(const juce::String& memoId, const juce::String& storagePath);
+    void deleteFromCloud(const juce::String& memoId, const juce::String& storagePath);
+
+    // Core DSP helpers (existing POC math preserved verbatim)
+    juce::AudioBuffer<float> runAutotune(const juce::AudioBuffer<float>& source, double sampleRate) const;
+    bool extractMidiFromBuffer(const juce::AudioBuffer<float>& source, double sampleRate, const juce::File& targetMidiFile) const;
+    bool saveWavBufferToFile(const juce::AudioBuffer<float>& buffer, double sampleRate, const juce::File& targetFile) const;
+
+    // Thread-safe setters
+    void setStatusMessage(const juce::String& msg);
 
     ix::WebSocket webSocket;
+    juce::ThreadPool workerPool { 1 };
+
+    mutable juce::SpinLock statusLock;
     juce::String statusMessage { "Disconnected" };
-    
-    // Simple lock-free audio buffer reading
-    juce::AudioBuffer<float> downloadedBuffer;
-    
+
+    // Audio buffers guarded by bufferLock
     juce::SpinLock bufferLock;
-    
-    std::atomic<bool> isAudioReady { false };
+    juce::AudioBuffer<float> originalBuffer;
+    double originalSampleRate = 44100.0;
+    juce::AudioBuffer<float> autotunedBuffer;
+    double autotunedSampleRate = 44100.0;
+
+    // Active file paths guarded by fileLock
+    mutable juce::SpinLock fileLock;
+    juce::File currentOriginalFile;
+    juce::File currentAutotunedFile;
+    juce::File currentMidiFile;
+
+    std::atomic<PlaybackSource> activePlaybackSource { PlaybackSource::Original };
+    std::atomic<bool> hasOriginal { false };
+    std::atomic<bool> hasAutotuned { false };
+    std::atomic<bool> hasMidi { false };
+    std::atomic<bool> isProcessing { false };
     std::atomic<int> playheadIndex { 0 };
     std::atomic<bool> shouldPlayAudio { false };
-    
-    // --- Autotune variables ---
-    float lastValidPitch = 0.0f;
-    int pitchSamplesElapsed = 1024;
-    std::vector<float> pitchProfile;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(VoxSendAudioProcessor)
 };
